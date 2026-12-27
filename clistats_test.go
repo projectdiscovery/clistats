@@ -1,7 +1,10 @@
 package clistats
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -110,4 +113,42 @@ func TestMetricsHandlerKeepsCallerFields(t *testing.T) {
 	require.Equal(t, "50", items["percent"])
 	require.Equal(t, "7", items["rps"])
 	require.Equal(t, "0:01:00", items["duration"])
+}
+
+func TestStartAndGetStatResponseWithIPv6ListenHost(t *testing.T) {
+	ln, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skipf("IPv6 loopback not available: %v", err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	require.Nil(t, ln.Close())
+
+	client, err := NewWithOptions(context.Background(), &Options{ListenHost: "::1", ListenPort: port, Web: true})
+	require.Nil(t, err)
+	client.AddCounter("requests", 7)
+
+	require.Nil(t, client.Start())
+	defer func() {
+		require.Nil(t, client.Stop())
+	}()
+
+	type result struct {
+		response string
+		err      error
+	}
+	results := make(chan result, 1)
+	client.GetStatResponse(10*time.Millisecond, func(response string, err error) error {
+		results <- result{response: response, err: err}
+		return errors.New("done")
+	})
+
+	select {
+	case res := <-results:
+		require.Nil(t, res.err)
+		items := make(map[string]interface{})
+		require.Nil(t, json.Unmarshal([]byte(res.response), &items))
+		require.Equal(t, float64(7), items["requests"])
+	case <-time.After(5 * time.Second):
+		t.Fatal("no /metrics response")
+	}
 }

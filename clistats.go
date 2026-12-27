@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"strconv"
 	"sync/atomic"
 	"time"
 
@@ -195,7 +197,7 @@ func (s *Statistics) Start() error {
 		}
 
 		s.httpServer = &http.Server{
-			Addr:    fmt.Sprintf("%s:%d", port.Address, port.Port),
+			Addr:    net.JoinHostPort(port.Address, strconv.Itoa(port.Port)),
 			Handler: mux,
 		}
 
