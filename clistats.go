@@ -258,7 +258,7 @@ func (s *Statistics) GetStatResponse(interval time.Duration, callback func(strin
 	if listenHost == "" {
 		listenHost = DefaultOptions.ListenHost
 	}
-	url := fmt.Sprintf("http://%s:%v/metrics", listenHost, s.Options.ListenPort)
+	url := fmt.Sprintf("http://%s/metrics", net.JoinHostPort(listenHost, strconv.Itoa(s.Options.ListenPort)))
 	go func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
