@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -181,6 +182,7 @@ func (s *Statistics) Start() error {
 		if listenHost == "" {
 			listenHost = DefaultOptions.ListenHost
 		}
+		listenHost = strings.TrimSuffix(strings.TrimPrefix(listenHost, "["), "]")
 
 		mux := http.NewServeMux()
 		mux.HandleFunc("/metrics", s.metricsHandler)
@@ -258,6 +260,7 @@ func (s *Statistics) GetStatResponse(interval time.Duration, callback func(strin
 	if listenHost == "" {
 		listenHost = DefaultOptions.ListenHost
 	}
+	listenHost = strings.TrimSuffix(strings.TrimPrefix(listenHost, "["), "]")
 	url := fmt.Sprintf("http://%s/metrics", net.JoinHostPort(listenHost, strconv.Itoa(s.Options.ListenPort)))
 	go func() {
 		ticker := time.NewTicker(interval)

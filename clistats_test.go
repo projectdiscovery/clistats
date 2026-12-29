@@ -116,39 +116,43 @@ func TestMetricsHandlerKeepsCallerFields(t *testing.T) {
 }
 
 func TestStartAndGetStatResponseWithIPv6ListenHost(t *testing.T) {
-	ln, err := net.Listen("tcp", "[::1]:0")
-	if err != nil {
-		t.Skipf("IPv6 loopback not available: %v", err)
-	}
-	port := ln.Addr().(*net.TCPAddr).Port
-	require.Nil(t, ln.Close())
+	for _, listenHost := range []string{"::1", "[::1]"} {
+		t.Run(listenHost, func(t *testing.T) {
+			ln, err := net.Listen("tcp", "[::1]:0")
+			if err != nil {
+				t.Skipf("IPv6 loopback not available: %v", err)
+			}
+			port := ln.Addr().(*net.TCPAddr).Port
+			require.Nil(t, ln.Close())
 
-	client, err := NewWithOptions(context.Background(), &Options{ListenHost: "::1", ListenPort: port, Web: true})
-	require.Nil(t, err)
-	client.AddCounter("requests", 7)
+			client, err := NewWithOptions(context.Background(), &Options{ListenHost: listenHost, ListenPort: port, Web: true})
+			require.Nil(t, err)
+			client.AddCounter("requests", 7)
 
-	require.Nil(t, client.Start())
-	defer func() {
-		require.Nil(t, client.Stop())
-	}()
+			require.Nil(t, client.Start())
+			defer func() {
+				require.Nil(t, client.Stop())
+			}()
 
-	type result struct {
-		response string
-		err      error
-	}
-	results := make(chan result, 1)
-	client.GetStatResponse(10*time.Millisecond, func(response string, err error) error {
-		results <- result{response: response, err: err}
-		return errors.New("done")
-	})
+			type result struct {
+				response string
+				err      error
+			}
+			results := make(chan result, 1)
+			client.GetStatResponse(10*time.Millisecond, func(response string, err error) error {
+				results <- result{response: response, err: err}
+				return errors.New("done")
+			})
 
-	select {
-	case res := <-results:
-		require.Nil(t, res.err)
-		items := make(map[string]interface{})
-		require.Nil(t, json.Unmarshal([]byte(res.response), &items))
-		require.Equal(t, float64(7), items["requests"])
-	case <-time.After(5 * time.Second):
-		t.Fatal("no /metrics response")
+			select {
+			case res := <-results:
+				require.Nil(t, res.err)
+				items := make(map[string]interface{})
+				require.Nil(t, json.Unmarshal([]byte(res.response), &items))
+				require.Equal(t, float64(7), items["requests"])
+			case <-time.After(5 * time.Second):
+				t.Fatal("no /metrics response")
+			}
+		})
 	}
 }
