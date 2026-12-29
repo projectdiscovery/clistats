@@ -9,12 +9,16 @@ import "sync/atomic"
 func (s *Statistics) AddCounter(id string, value uint64) {
 	newUint64 := &atomic.Uint64{}
 	newUint64.Store(value)
+	s.mu.Lock()
 	s.counters[id] = newUint64
+	s.mu.Unlock()
 }
 
 // GetCounter returns the current value of a counter.
 func (s *Statistics) GetCounter(id string) (uint64, bool) {
+	s.mu.RLock()
 	counter, ok := s.counters[id]
+	s.mu.RUnlock()
 	if !ok {
 		return 0, false
 	}
@@ -23,7 +27,9 @@ func (s *Statistics) GetCounter(id string) (uint64, bool) {
 
 // IncrementCounter increments the value of a counter by a count.
 func (s *Statistics) IncrementCounter(id string, count int) {
+	s.mu.RLock()
 	counter, ok := s.counters[id]
+	s.mu.RUnlock()
 	if !ok {
 		return
 	}
@@ -36,12 +42,16 @@ func (s *Statistics) IncrementCounter(id string, count int) {
 // lifecycle of the statistics client. All the values will be
 // converted into string and displayed as such.
 func (s *Statistics) AddStatic(id string, value interface{}) {
+	s.mu.Lock()
 	s.static[id] = value
+	s.mu.Unlock()
 }
 
 // GetStatic returns the original value for a static field.
 func (s *Statistics) GetStatic(id string) (interface{}, bool) {
+	s.mu.RLock()
 	static, ok := s.static[id]
+	s.mu.RUnlock()
 	if !ok {
 		return nil, false
 	}
@@ -55,12 +65,16 @@ func (s *Statistics) GetStatic(id string) (interface{}, bool) {
 // to display. Generally this is used for calculating requests per
 // seconds, elapsed time, etc.
 func (s *Statistics) AddDynamic(id string, Callback DynamicCallback) {
+	s.mu.Lock()
 	s.dynamic[id] = Callback
+	s.mu.Unlock()
 }
 
 // GetDynamic returns the dynamic field callback for data retrieval.
 func (s *Statistics) GetDynamic(id string) (DynamicCallback, bool) {
+	s.mu.RLock()
 	dynamic, ok := s.dynamic[id]
+	s.mu.RUnlock()
 	if !ok {
 		return nil, false
 	}

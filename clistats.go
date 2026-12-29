@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -81,9 +82,14 @@ type Statistics struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 
-	// counters is a list of counters for the client. These can only
-	// be accessed concurrently via atomic operations and once the main
-	// event loop has started must not be modified.
+	// mu guards the three field maps. The /metrics handler reads them from the
+	// HTTP goroutine while the tool behind it adds fields and counters; without
+	// it that is a concurrent map read and write, which Go turns into a fatal
+	// error rather than a race the scheduler can lose quietly.
+	mu sync.RWMutex
+
+	// counters is a list of counters for the client. The values are updated
+	// atomically; the map itself is guarded by mu.
 	counters map[string]*atomic.Uint64
 
 	// static contains a list of static counters for the client.
@@ -120,10 +126,28 @@ func NewWithOptions(ctx context.Context, options *Options) (*Statistics, error) 
 func (s *Statistics) metricsHandler(w http.ResponseWriter, req *http.Request) {
 	items := make(map[string]interface{})
 
+	// One snapshot of the fields, then the callbacks run outside the lock: a
+	// dynamic callback reads the client's own fields, and calling it while the
+	// lock is held would deadlock against those reads.
+	s.mu.RLock()
+	counters := make(map[string]*atomic.Uint64, len(s.counters))
+	for k, v := range s.counters {
+		counters[k] = v
+	}
+	statics := make(map[string]interface{}, len(s.static))
+	for k, v := range s.static {
+		statics[k] = v
+	}
+	dynamics := make(map[string]DynamicCallback, len(s.dynamic))
+	for k, v := range s.dynamic {
+		dynamics[k] = v
+	}
+	s.mu.RUnlock()
+
 	// Common fields, set first so that the caller's own values for them win
-	requests, hasRequests := s.GetCounter("requests")
-	startedAt, hasStartedAt := s.GetStatic("startedAt")
-	total, hasTotal := s.GetCounter("total")
+	requests, hasRequests := counterValue(counters, "requests")
+	startedAt, hasStartedAt := statics["startedAt"]
+	total, hasTotal := counterValue(counters, "total")
 	var (
 		duration    time.Duration
 		hasDuration bool
@@ -149,13 +173,13 @@ func (s *Statistics) metricsHandler(w http.ResponseWriter, req *http.Request) {
 		}
 		items["percent"] = percent
 	}
-	for k, v := range s.counters {
+	for k, v := range counters {
 		items[k] = v.Load()
 	}
-	for k, v := range s.static {
+	for k, v := range statics {
 		items[k] = v
 	}
-	for k, v := range s.dynamic {
+	for k, v := range dynamics {
 		items[k] = v(s)
 	}
 
@@ -166,6 +190,15 @@ func (s *Statistics) metricsHandler(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	_, _ = w.Write(data)
+}
+
+// counterValue reads one counter out of a snapshot of the field maps.
+func counterValue(counters map[string]*atomic.Uint64, id string) (uint64, bool) {
+	counter, ok := counters[id]
+	if !ok {
+		return 0, false
+	}
+	return counter.Load(), true
 }
 
 // Start starts the event loop of the stats client.
