@@ -99,7 +99,10 @@ var _ StatisticsClient = (*Statistics)(nil)
 
 // New creates a new statistics client for cli stats printing with default options
 func New() (*Statistics, error) {
-	return NewWithOptions(context.Background(), &DefaultOptions)
+	// Use a copy so that changes to the client's options, such as the port
+	// picked by Start, don't leak into DefaultOptions and other clients.
+	options := DefaultOptions
+	return NewWithOptions(context.Background(), &options)
 }
 
 // NewWithOptions creates a new client with custom options
